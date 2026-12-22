@@ -16,6 +16,9 @@ Shortened URLs (bit.ly, tinyurl, etc.) hide their final destinations. You never 
 - **HTTP Status Code Tracking** - View status codes for each step (2xx, 3xx, 4xx, 5xx)
 - **Performance Metrics** - Measure response time for each redirect hop in milliseconds
 - **Domain Safety Assessment** - Identifies trusted domains, suspicious patterns, and insecure connections
+- **VirusTotal Check on Each Hop** - Shows how many VirusTotal engines flag each link (up to 4 links per analysis, to stay inside the free plan)
+- **Google Safe Browsing Check** - Checks every link in the chain when a key is set
+- **Private Address Protection** - Refuses private addresses, and stops if a public link redirects to one
 - **One-Click Copy** - Easily copy any URL in the chain or the final destination
 - **Analysis History** - Saves and organizes your last 10 analyzed URLs for quick re-checks
 
@@ -78,6 +81,25 @@ LinkFlow uses a serverless Edge Function architecture deployed on Vercel. When y
 ## Try It Now
 
 Visit **[LinkFlow](https://linkflows.vercel.app)** to start analyzing URL redirect chains
+
+## Run It Yourself
+
+```bash
+npm install
+npm run dev
+npm test
+```
+
+Create `.env.local` with your own free keys. Both are optional:
+
+```
+VIRUSTOTAL_API_KEY=
+GOOGLE_SAFE_BROWSING_API_KEY=
+```
+
+LinkFlow only reads existing VirusTotal reports. It does not submit your link for scanning, but the link is sent to VirusTotal for the lookup, so don't check private links.
+
+**Known limit:** private addresses are checked by name and IP in the link. A public domain name that points to a private IP is not detected yet.
 
 ## Author
 

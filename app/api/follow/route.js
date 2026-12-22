@@ -1,4 +1,7 @@
 // app/api/follow/route.js
+import { checkVirusTotal } from '../../lib/virustotal.js';
+import { isBlockedUrl } from '../../lib/blockedHost.js';
+
 export const runtime = 'edge';
 
 const MAX_REDIRECTS = 10;
@@ -169,7 +172,7 @@ async function checkGoogleSafeBrowsing(urls) {
   }
 }
 
-async function analyzeSafety(finalUrl, allUrls) {
+async function analyzeSafety(finalUrl, allUrls, virusTotal) {
   const threats = await checkGoogleSafeBrowsing(allUrls);
   if (threats !== null && threats.length > 0) {
     const threatTypes = [...new Set(threats.map(t => t.threatType))];
@@ -177,6 +180,15 @@ async function analyzeSafety(finalUrl, allUrls) {
       level: 'danger',
       message: `Threat detected: ${threatTypes[0].replace(/_/g, ' ')}`,
       threats: threatTypes,
+    };
+  }
+
+  const flagged = virusTotal?.find(r => r.verdict === 'malicious');
+  if (flagged) {
+    return {
+      level: 'danger',
+      message: `VirusTotal: ${flagged.malicious} of ${flagged.total} engines flag a link in this chain`,
+      threats: ['VIRUSTOTAL_MALICIOUS'],
     };
   }
 
@@ -190,6 +202,10 @@ async function analyzeSafety(finalUrl, allUrls) {
 
     if (isSafeDomain) {
       return { level: 'safe', message: 'Known trusted domain' };
+    }
+
+    if (virusTotal?.some(r => r.verdict === 'suspicious')) {
+      return { level: 'warning', message: 'A VirusTotal engine flags a link in this chain' };
     }
 
     const isSuspicious = SUSPICIOUS_PATTERNS.some(pattern => pattern.test(hostname));
@@ -256,12 +272,7 @@ export async function POST(request) {
   }
 
   // SSRF protection – block local/private addresses
-  if (
-    targetUrl.hostname === "localhost" ||
-    targetUrl.hostname.startsWith("127.") ||
-    targetUrl.hostname.startsWith("192.168.") ||
-    targetUrl.hostname.startsWith("10.")
-  ) {
+  if (isBlockedUrl(targetUrl)) {
     return Response.json({ error: "Blocked URL" }, { status: 400 });
   }
 
@@ -269,6 +280,7 @@ export async function POST(request) {
   let currentUrl = targetUrl.toString();
   let serverInfo = null;
   let finalResponseHeaders = null;
+  let blockedRedirect = false;
 
   try {
     for (let i = 0; i < MAX_REDIRECTS; i++) {
@@ -316,15 +328,23 @@ export async function POST(request) {
         break;
       }
 
-      currentUrl = new URL(location, currentUrl).toString();
+      const nextUrl = new URL(location, currentUrl);
+      currentUrl = nextUrl.toString();
+
+      // A public link can redirect to a private address, so check every hop before following it
+      if (isBlockedUrl(nextUrl)) {
+        blockedRedirect = true;
+        break;
+      }
     }
 
     const finalUrlDetails = extractUrlDetails(currentUrl);
     const allUrls = redirects.map(r => r.url);
-    const [safety, securityInfo] = await Promise.all([
-      analyzeSafety(currentUrl, allUrls),
-      Promise.resolve(buildSecurityInfo(currentUrl, redirects, finalResponseHeaders)),
-    ]);
+    const virusTotal = await checkVirusTotal(allUrls, process.env.VIRUSTOTAL_API_KEY);
+    const safety = blockedRedirect
+      ? { level: 'danger', message: 'Redirects to a private or blocked address. LinkFlow did not follow it.', threats: ['BLOCKED_REDIRECT'] }
+      : await analyzeSafety(currentUrl, allUrls, virusTotal);
+    const securityInfo = buildSecurityInfo(currentUrl, redirects, finalResponseHeaders);
     const legitimacy = assessLegitimacy(currentUrl, redirects);
 
     return Response.json({
@@ -334,6 +354,7 @@ export async function POST(request) {
       totalRedirects: redirects.length,
       serverInfo,
       safety,
+      virusTotal,
       securityInfo,
       legitimacy,
       analyzedAt: new Date().toISOString(),

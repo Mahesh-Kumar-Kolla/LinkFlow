@@ -24,6 +24,14 @@ type Safety = {
   threats?: string[];
 };
 
+type VirusTotalResult = {
+  url: string;
+  verdict: 'malicious' | 'suspicious' | 'clean' | 'unknown' | 'not_found' | 'rate_limited' | 'error';
+  malicious?: number;
+  suspicious?: number;
+  total?: number;
+};
+
 type ServerInfo = {
   server: string;
   contentType: string;
@@ -36,6 +44,7 @@ type ApiResult = {
   totalRedirects: number;
   serverInfo?: ServerInfo;
   safety?: Safety;
+  virusTotal?: VirusTotalResult[] | null;
   securityInfo?: SecurityInfo;
   legitimacy?: LegitimacyInfo;
   analyzedAt?: string;
@@ -394,6 +403,23 @@ export default function Home() {
         <span className="hidden sm:inline">- {label}</span>
       </span>
     );
+  };
+
+  const getVirusTotalBadge = (url: string) => {
+    if (!data?.virusTotal) return null;
+    const vt = data.virusTotal.find((r) => r.url === url);
+    const flagged = (vt?.malicious || 0) + (vt?.suspicious || 0);
+    const text = !vt ? 'not checked'
+      : vt.verdict === 'not_found' ? 'no report'
+      : vt.verdict === 'rate_limited' ? 'limit reached'
+      : vt.verdict === 'error' ? 'lookup failed'
+      : vt.verdict === 'unknown' ? 'no result yet'
+      : `${flagged} of ${vt.total} flagged`;
+    const color = vt?.verdict === 'malicious' ? (darkMode ? 'bg-red-900/40 text-red-400' : 'bg-red-100 text-red-700')
+      : vt?.verdict === 'suspicious' ? (darkMode ? 'bg-amber-900/40 text-amber-400' : 'bg-amber-100 text-amber-700')
+      : vt?.verdict === 'clean' ? (darkMode ? 'bg-emerald-900/40 text-emerald-400' : 'bg-emerald-100 text-emerald-700')
+      : (darkMode ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-600');
+    return <span className={`text-xs font-medium px-2 py-0.5 rounded ${color}`}>VirusTotal: {text}</span>;
   };
 
   const getSafetyBadge = (safety?: Safety) => {
@@ -815,6 +841,7 @@ export default function Home() {
                               <LockIcon />
                             </span>
                           )}
+                          {getVirusTotalBadge(r.url)}
                         </div>
 
                         <div className="flex items-start gap-2">
